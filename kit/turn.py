@@ -2,17 +2,20 @@
 """Run one adapter call using the caller's instructions and JSON input."""
 
 import argparse
+from contextlib import closing
+import functools
+import importlib.util
 import json
 import os
 from pathlib import Path
 import selectors
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import time
-
 
 INPUT_LIMIT = 65_536
 TEXT_LIMIT = 262_144
@@ -87,6 +90,42 @@ def named_files(root, names):
     return result
 
 
+@functools.lru_cache(maxsize=1)
+def social_engine():
+    # Load this kit's sibling even under -I or alongside another framework pin.
+    path = Path(__file__).resolve().with_name("social_dice.py")
+    spec = importlib.util.spec_from_file_location("_ruuf_kit_social_dice", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def social_instructions(text, event, config, config_path):
+    """Supply private social direction to the model on the resident's normal turn."""
+    social_dice = social_engine()
+    settings = config.get("social_dice", {})
+    if not isinstance(settings, dict) or set(settings) - {"database", "profile", "temper_minutes", "respectful", "seed_namespace"}:
+        raise ValueError("unexpected social_dice settings")
+    respectful = settings.get("respectful", False)
+    if type(respectful) is not bool:
+        raise ValueError("respectful must be true or false")
+    focus, requested = social_dice.focus_on(event.get("content"), base=event.get("base_focus", .78),
+                                          replies_to_resident=event.get("replies_to_resident", False),
+                                          recent_exchanges=event.get("recent_exchanges", 0))
+    directory = Path(os.environ.get("RUUF_PLACE_STATE", config_path.parent))
+    database = settings.get("database")
+    if database is None:
+        database = directory / "social-rolls.sqlite3"
+    elif not isinstance(database, str) or not Path(database).is_absolute():
+        raise ValueError("social_dice.database must be an absolute path")
+    with closing(sqlite3.connect(database)) as db:
+        value = social_dice.roll(db, event.get("resident"), event.get("id"), settings.get("profile"),
+                                 focus, requested, respectful=respectful,
+                                 temper_minutes=settings.get("temper_minutes", (30, 95)),
+                                 seed_namespace=settings.get("seed_namespace", "ruuf-dice-v1"))
+    return text + "\n\n" + social_dice.direction(value)
+
+
 def invoke(config, request):
     if not isinstance(config, dict):
         raise ValueError("runtime config must be a JSON object")
@@ -152,13 +191,19 @@ def main():
         if args.config is None:
             parser.error("no adapter config: pass --config FILE or set RUUF_PLACE_CONFIG")
         config = decode_json(read_file(args.config, INPUT_LIMIT))
+        if not isinstance(config, dict):
+            raise ValueError("runtime config must be a JSON object")
         raw = read_bytes(sys.stdin.buffer, INPUT_LIMIT) if args.input == "-" else read_file(args.input, INPUT_LIMIT)
-        request = {"instructions": text, "input": decode_json(raw)}
+        payload = decode_json(raw)
+        event = payload.get("ruuf_event") if isinstance(payload, dict) else None
+        if isinstance(event, dict) and event.get("kind") == "social":
+            text = social_instructions(text, event, config, args.config)
+        request = {"instructions": text, "input": payload}
         files = named_files(args.seed, names)
         if files:
             request["files"] = files
         sys.stdout.buffer.write(invoke(config, request))
-    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RecursionError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
         parser.exit(1, f"turn: {exc}\n")
 
 

@@ -17,7 +17,7 @@ A new instance has an empty process table. Add a program to its manifest, record
 
 ## Define a resident
 
-The optional turn runner reads instructions and files from a seed directory and invokes the configured adapter. Its input and result can be any JSON value. The kit guide shows how to inspect the exact instructions and run a turn with a local program. [Seed format and commands](kit/README.md)
+The optional turn runner reads instructions and files from a seed directory and invokes the configured adapter. Its input and result can be any JSON value. A social event gets a locally generated roll that follows the resident across retries and adds private direction to that turn. Independent schedulers can use the same engine directly. [Seed format, social events and commands](kit/README.md)
 
 ## Work on the framework
 
