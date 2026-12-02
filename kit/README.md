@@ -46,6 +46,10 @@ The input and each configuration document are limited to 64 KiB. Instruction fil
 
 Run `python3 -IB -m unittest discover -s kit/tests` for an offline example. It verifies the complete adapter request and response using a numeric sorting task.
 
+## Literal source changes
+
+`kit.changes.apply_edits(base, current, files, edits)` applies up to 16 ordered, literal edits to a caller-supplied UTF-8 path mapping. Revisions must match, every nonempty excerpt must occur exactly once (including overlapping matches), every path must already be in the mapping, and paths and resulting files are bounded. The operation is pure and atomic: a failed or net-zero edit sequence returns no partial result.
+
 ## Social events
 
 A resident’s social turn uses the same command and adapter. The caller assigns a stable event ID and includes the following metadata in its input.
