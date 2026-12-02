@@ -53,12 +53,8 @@ def apply_edits(base, current, files, edits):
         if not old:
             raise ValueError("old text must be nonempty")
         text = result[path]
-        positions = []
-        start = 0
-        while (found := text.find(old, start)) >= 0:
-            positions.append(found)
-            start = found + 1
-        if len(positions) != 1:
+        first = text.find(old)
+        if first < 0 or text.find(old, first + 1) >= 0:
             raise ValueError("old text must occur exactly once")
         updated = text.replace(old, new, 1)
         if updated == text:
